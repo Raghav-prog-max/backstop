@@ -482,3 +482,23 @@ tbody tr.sel td {
     transition: none !important;
   }
 }
+
+/* learning panel + carry control */
+table.compact {
+  min-width: 0;
+}
+th.num {
+  text-align: right;
+}
+.field input[type="checkbox"] {
+  width: auto;
+}
+button.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 11px;
+}

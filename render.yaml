@@ -1,0 +1,23 @@
+# Render Blueprint: Dashboard -> New -> Blueprint -> pick this repository.
+# One web service built from the Dockerfile; the API serves the console at /.
+services:
+  - type: web
+    name: backstop
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # The free instance has a fraction of a CPU and 512 MB: 3,000 cases runs in
+      # well under a minute there, 6,000 does not; three stored batches fit in memory.
+      - key: BACKSTOP_MAX_CASES
+        value: "3000"
+      - key: BACKSTOP_MAX_BATCHES
+        value: "3"
+      - key: BACKSTOP_LLM_MAX_CALLS
+        value: "200"
+      # Optional. Set it in the dashboard to turn T3 (Claude) on; leave it empty and
+      # the free-text residual is diagnosed UNKNOWN, as the report says.
+      - key: ANTHROPIC_API_KEY
+        sync: false

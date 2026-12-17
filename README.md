@@ -32,9 +32,10 @@ HEADLINE
   cases in batch                     6,000
   amount at risk            Rs 66,104,941.86
   recovered gross (treated) Rs 24,448,153.63
-  recovered incremental     Rs 2,818,352.66   <- attributable
+  recovered incremental     Rs 3,103,728.93  +/- Rs 8,088,129.51  <- attributable
+                            (interval spans zero - read the pp lift below, not this)
   action cost                Rs 127,666.00
-  net                       Rs 2,690,686.66
+  net                       Rs 2,976,062.93
 
 LIFT vs UNTOUCHED HOLDOUT
   treated   n= 5,420   recovery  51.9%
@@ -47,7 +48,7 @@ the untouched holdout is attributable, and that gap is the number the system is 
 on. The money figure is priced within amount strata and carries a bootstrap interval,
 and at a 10% holdout that interval spans zero — 580 untouched cases cannot pin down a
 total built from invoice sizes spanning four orders of magnitude. The report says so
-on the line itself. Precision there is bought with holdout: ±₹84 lakh at 10%, ±₹31
+on the line itself. Precision there is bought with holdout: ±₹81 lakh at 10%, ±₹31
 lakh at 25%, ±₹26 lakh at 40%. The percentage lift is significant at all three.
 
 The planner begins each batch knowing nothing about what its actions are worth, and
@@ -122,6 +123,28 @@ cd console && npm install && npm run dev
 
 Then open <http://localhost:5180>. The CLI above stays stdlib-only and needs none of
 this; the console is an additional surface, not a replacement.
+
+The console shows the learning as well as the result: the cohort posterior (T2) and
+how many decisions it priced, and the planner's action table with each arm's trials,
+observed rate and posterior. Tick **carry learning** and each batch starts from the
+table the previous carrying batch left — the API's equivalent of `--actions`, and
+tested to give the same result seed for seed (`tests/test_api_learning.py`). Set
+`BACKSTOP_DATA_DIR` and the table is written to `actions.json` there, so it survives a
+restart; `POST /api/model/reset` forgets it.
+
+### One container
+
+`npm run build` in `console/` and the API serves the console itself at
+<http://localhost:8010>, so the whole thing is one process and one URL. The
+`Dockerfile` does both:
+
+```bash
+docker build -t backstop . && docker run --rm -p 8010:8010 backstop
+```
+
+`PORT` and `HOST` are read from the environment. `BACKSTOP_MAX_CASES` (10,000 in the
+image) and `BACKSTOP_LLM_MAX_CALLS` (200 in the image) bound what a public visitor can
+make a deployment spend.
 
 Prefer not to install? Both work from a clean checkout with the source path set:
 

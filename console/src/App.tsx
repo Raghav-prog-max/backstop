@@ -4,6 +4,7 @@ import {
   rupees,
   type CasePage,
   type CaseRow,
+  type Learning,
   type Lift,
   type LlmMode,
   type LlmStats,
@@ -14,7 +15,15 @@ import {
 
 type Tab = "report" | "whynot";
 
-const DEFAULTS = { cases: 6000, days: 14, holdout: 0.1, seed: 42, llm: "auto" as LlmMode };
+// carry off by default, so the opening batch is the README's reproducible one.
+const DEFAULTS = {
+  cases: 6000,
+  days: 14,
+  holdout: 0.1,
+  seed: 42,
+  llm: "auto" as LlmMode,
+  carry: false,
+};
 
 export default function App() {
   const [params, setParams] = useState(DEFAULTS);
@@ -23,6 +32,23 @@ export default function App() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("report");
+  const [carried, setCarried] = useState<number | null>(null);
+
+  const refreshModel = useCallback(async () => {
+    try {
+      setCarried((await api.model()).batches_carried);
+    } catch {
+      setCarried(null);
+    }
+  }, []);
+
+  const resetModel = useCallback(async () => {
+    try {
+      setCarried((await api.resetModel()).batches_carried);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
 
   const runBatch = useCallback(async (p: typeof DEFAULTS) => {
     setRunning(true);
@@ -35,13 +61,27 @@ export default function App() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setRunning(false);
+      void refreshModel();
     }
-  }, []);
+  }, [refreshModel]);
 
   // Open on a real batch rather than an empty shell — the console should show what
   // it does before anyone touches a control.
+  // A small host caps batch size; open on the largest batch it will accept.
   useEffect(() => {
-    void runBatch(DEFAULTS);
+    void (async () => {
+      let first = DEFAULTS;
+      try {
+        const { max_cases } = await api.health();
+        if (max_cases < DEFAULTS.cases) {
+          first = { ...DEFAULTS, cases: max_cases };
+          setParams(first);
+        }
+      } catch {
+        /* runBatch reports an unreachable API itself */
+      }
+      await runBatch(first);
+    })();
   }, [runBatch]);
 
   return (
@@ -107,6 +147,28 @@ export default function App() {
               <option value="claude">claude</option>
               <option value="none">none</option>
             </select>
+          </label>
+          <label
+            className="field"
+            title="Start this batch from the action table the planner learned in earlier carrying batches, and save what it learns for the next one (the CLI's --actions)."
+          >
+            carry learning
+            <input
+              type="checkbox"
+              checked={params.carry}
+              onChange={(e) => setParams({ ...params, carry: e.target.checked })}
+            />
+            {carried !== null && carried > 0 && (
+              <button
+                type="button"
+                className="link"
+                disabled={running}
+                onClick={() => void resetModel()}
+                title="Forget the learned table; the next carrying batch starts from a flat prior."
+              >
+                {carried} learned · reset
+              </button>
+            )}
           </label>
           <button
             className="primary"
@@ -203,6 +265,61 @@ function ModelPanel({ llm }: { llm: LlmStats }) {
   );
 }
 
+/** The two learners: T2's cohort posterior, which prices every policy decision, and
+ *  the planner's Beta-per-arm table, which Thompson sampling draws from. The planner
+ *  is told nothing about what works; this is what it worked out. */
+function LearningPanel({ learning: l }: { learning: Learning }) {
+  return (
+    <div className="grid2" style={{ marginTop: 18 }}>
+      <div className="panel">
+        <h2>What the agent learned</h2>
+        <Row
+          k="Started from"
+          v={
+            l.carried_from_batches === 0
+              ? "flat prior (nothing carried)"
+              : `table from ${l.carried_from_batches} earlier batch${l.carried_from_batches === 1 ? "" : "es"}`
+          }
+        />
+        <Row k="Action arms learned" v={l.arms_learned.toLocaleString()} />
+        <Row
+          k="Cohorts learned (confident)"
+          v={`${l.cohorts_learned.toLocaleString()} (${l.cohorts_confident.toLocaleString()})`}
+        />
+        <Row k="Decisions priced by T2" v={l.decisions_priced_by_t2.toLocaleString()} />
+        <Row k="Actions dispatched" v={l.dispatched.toLocaleString()} />
+        <Row
+          k="Duplicates stopped by outbox"
+          v={`${l.deduped.toLocaleString()} (${l.redispatched.toLocaleString()} re-sent after crash)`}
+        />
+      </div>
+      <div className="panel">
+        <h2>Action table (busiest first)</h2>
+        <table className="compact">
+          <thead>
+            <tr>
+              <th>action</th>
+              <th className="num">trials</th>
+              <th className="num">observed</th>
+              <th className="num">posterior</th>
+            </tr>
+          </thead>
+          <tbody>
+            {l.arms.map((a) => (
+              <tr key={a.action}>
+                <td className="mono">{a.action}</td>
+                <td className="num">{a.trials.toLocaleString()}</td>
+                <td className="num">{(a.observed * 100).toFixed(1)}%</td>
+                <td className="num">{(a.posterior * 100).toFixed(1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function BatchReport({ summary }: { summary: Summary }) {
   const h = summary.headline;
   const r = summary.restraint;
@@ -252,6 +369,8 @@ function BatchReport({ summary }: { summary: Summary }) {
           <Row k="Ledger events" v={summary.ledger_events.toLocaleString()} />
         </div>
       </div>
+
+      <LearningPanel learning={summary.learning} />
 
       <ModelPanel llm={summary.llm} />
 
