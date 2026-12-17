@@ -1,38 +1,55 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  api,
-  rupees,
-  type CasePage,
-  type CaseRow,
-  type Learning,
-  type Lift,
-  type LlmMode,
-  type LlmStats,
-  type Replay,
-  type RuleRollup,
-  type Summary,
-} from "./api";
+import { api, type LlmMode, type Replay, type RuleRollup, type Summary } from "./api";
+import { Learning } from "./Learning";
+import { Overview } from "./Overview";
+import { Pipeline } from "./Pipeline";
+import { Playground } from "./Playground";
+import { Logo } from "./ui";
+import { n, signed } from "./format";
+import { WhyNot } from "./WhyNot";
 
-type Tab = "report" | "whynot";
-
-// carry off by default, so the opening batch is the README's reproducible one.
-const DEFAULTS = {
-  cases: 6000,
-  days: 14,
-  holdout: 0.1,
-  seed: 42,
-  llm: "auto" as LlmMode,
-  carry: false,
+type View = "overview" | "whynot" | "learning";
+type Params = {
+  cases: number;
+  days: number;
+  holdout: number;
+  seed: number;
+  llm: LlmMode;
+  carry: boolean;
 };
 
+const REPO = "https://github.com/Raghav-prog-max/backstop";
+
+// carry off by default, so the opening batch is the README's reproducible one.
+const DEFAULTS: Params = { cases: 6000, days: 14, holdout: 0.1, seed: 42, llm: "auto", carry: false };
+
+/** A handful of real cases for the pipeline and the feed, as varied in outcome as
+ *  the batch allows, each with its full ledger replay. */
+async function sampleCases(batchId: string): Promise<Replay[]> {
+  const page = await api.cases(batchId, { limit: 60 });
+  const byState = new Map<string, string[]>();
+  for (const r of page.rows) byState.set(r.state, [...(byState.get(r.state) ?? []), r.id]);
+  const picked: string[] = [];
+  while (picked.length < 8 && [...byState.values()].some((v) => v.length)) {
+    for (const ids of byState.values()) {
+      const id = ids.shift();
+      if (id && picked.length < 8) picked.push(id);
+    }
+  }
+  const replays = await Promise.all(picked.map((id) => api.replay(batchId, id).catch(() => null)));
+  return replays.filter((r): r is Replay => r !== null);
+}
+
 export default function App() {
-  const [params, setParams] = useState(DEFAULTS);
+  const [params, setParams] = useState<Params>(DEFAULTS);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [rules, setRules] = useState<RuleRollup[]>([]);
+  const [samples, setSamples] = useState<Replay[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("report");
+  const [view, setView] = useState<View>("overview");
   const [carried, setCarried] = useState<number | null>(null);
+  const [apiUp, setApiUp] = useState<boolean | null>(null);
 
   const refreshModel = useCallback(async () => {
     try {
@@ -50,687 +67,365 @@ export default function App() {
     }
   }, []);
 
-  const runBatch = useCallback(async (p: typeof DEFAULTS) => {
-    setRunning(true);
-    setError(null);
-    try {
-      const s = await api.runBatch(p);
-      setSummary(s);
-      setRules(await api.rules(s.batch_id));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setRunning(false);
-      void refreshModel();
-    }
-  }, [refreshModel]);
+  const runBatch = useCallback(
+    async (p: Params) => {
+      setRunning(true);
+      setError(null);
+      try {
+        const s = await api.runBatch(p);
+        setSummary(s);
+        setApiUp(true);
+        const [r, smp] = await Promise.all([api.rules(s.batch_id), sampleCases(s.batch_id)]);
+        setRules(r);
+        setSamples(smp);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setRunning(false);
+        void refreshModel();
+      }
+    },
+    [refreshModel],
+  );
 
-  // Open on a real batch rather than an empty shell — the console should show what
-  // it does before anyone touches a control.
-  // A small host caps batch size; open on the largest batch it will accept.
+  // Open on a real batch rather than an empty shell, at the largest size this
+  // deployment accepts — a small host caps it.
   useEffect(() => {
     void (async () => {
       let first = DEFAULTS;
       try {
         const { max_cases } = await api.health();
+        setApiUp(true);
         if (max_cases < DEFAULTS.cases) {
           first = { ...DEFAULTS, cases: max_cases };
           setParams(first);
         }
       } catch {
-        /* runBatch reports an unreachable API itself */
+        setApiUp(false);
       }
       await runBatch(first);
     })();
   }, [runBatch]);
 
+  const go = (v: View) => {
+    setView(v);
+    document.getElementById("console")?.scrollIntoView();
+  };
+
+  const runNow = () => {
+    document.getElementById("console")?.scrollIntoView();
+    if (!running) void runBatch(params);
+  };
+
+  const stopped = rules.reduce((a, r) => a + r.decisions, 0);
+
   return (
     <>
-      <header className="top">
-        <div className="top-in">
-          <h1 className="brand">
-            <span>Razorpay Buildathon · Track 03</span>
-            Backstop console
-          </h1>
-          <div className="spacer" />
-          <label className="field">
-            cases
-            <input
-              type="number"
-              min={100}
-              max={40000}
-              step={500}
-              value={params.cases}
-              onChange={(e) =>
-                setParams({ ...params, cases: Number(e.target.value) })
-              }
-            />
-          </label>
-          <label className="field">
-            days
-            <input
-              type="number"
-              min={1}
-              max={60}
-              value={params.days}
-              onChange={(e) => setParams({ ...params, days: Number(e.target.value) })}
-            />
-          </label>
-          <label className="field">
-            holdout
-            <input
-              type="number"
-              min={0.02}
-              max={0.5}
-              step={0.01}
-              value={params.holdout}
-              onChange={(e) =>
-                setParams({ ...params, holdout: Number(e.target.value) })
-              }
-            />
-          </label>
-          <label className="field">
-            seed
-            <input
-              type="number"
-              value={params.seed}
-              onChange={(e) => setParams({ ...params, seed: Number(e.target.value) })}
-            />
-          </label>
-          <label className="field" title="T3 diagnoser for the free-text residual. auto = Claude when the API process has ANTHROPIC_API_KEY, otherwise NoLLM.">
-            model
-            <select
-              value={params.llm}
-              onChange={(e) => setParams({ ...params, llm: e.target.value as LlmMode })}
-            >
-              <option value="auto">auto</option>
-              <option value="claude">claude</option>
-              <option value="none">none</option>
-            </select>
-          </label>
-          <label
-            className="field"
-            title="Start this batch from the action table the planner learned in earlier carrying batches, and save what it learns for the next one (the CLI's --actions)."
-          >
-            carry learning
-            <input
-              type="checkbox"
-              checked={params.carry}
-              onChange={(e) => setParams({ ...params, carry: e.target.checked })}
-            />
-            {carried !== null && carried > 0 && (
-              <button
-                type="button"
-                className="link"
-                disabled={running}
-                onClick={() => void resetModel()}
-                title="Forget the learned table; the next carrying batch starts from a flat prior."
-              >
-                {carried} learned · reset
-              </button>
+      <header className="nav">
+        <div className="wrap">
+          <a className="logo" href="#top">
+            <Logo />
+            BACKSTOP
+          </a>
+          <nav>
+            <a href="#pipeline">Pipeline</a>
+            <a href="#console">Console</a>
+            <a href="#console" onClick={() => setView("whynot")}>
+              Why not
+            </a>
+            <a href="#developers">Developers</a>
+          </nav>
+          <span className="sp" />
+          <span className="pill-warn">SYNTHETIC DATA</span>
+          <a className="btn src" href={REPO} target="_blank" rel="noreferrer">
+            Source
+          </a>
+          <button className="btn pri" onClick={runNow} disabled={running}>
+            {running ? (
+              <>
+                <span className="spin" /> Running
+              </>
+            ) : (
+              "Run a batch"
             )}
-          </label>
-          <button
-            className="primary"
-            disabled={running}
-            onClick={() => void runBatch(params)}
-          >
-            {running ? "Running…" : "Run batch"}
           </button>
         </div>
       </header>
 
-      <p className="banner">
-        Synthetic data — hand-calibrated, not measured production rates
-        {summary ? ` · policy ${summary.config_version}` : ""}
-      </p>
-
-      <main>
-        {error && (
-          <div className="err">
-            <strong>Could not reach the API.</strong> {error}
-            <br />
-            <span className="muted">
-              Start it with <code>python -m backstop.api</code> on port 8010, then run
-              a batch again.
-            </span>
-          </div>
-        )}
-
-        {!summary && !error && <p className="empty">Running the first batch…</p>}
-
-        {summary && (
-          <>
-            <nav className="tabs" role="tablist">
-              <button
-                role="tab"
-                aria-selected={tab === "report"}
-                onClick={() => setTab("report")}
-              >
-                Batch report
-              </button>
-              <button
-                role="tab"
-                aria-selected={tab === "whynot"}
-                onClick={() => setTab("whynot")}
-              >
-                Why not
-              </button>
-            </nav>
-
-            {tab === "report" ? (
-              <BatchReport summary={summary} />
-            ) : (
-              <WhyNot summary={summary} rules={rules} />
-            )}
-          </>
-        )}
-      </main>
-    </>
-  );
-}
-
-/* ---------------------------------------------------------------- report -- */
-
-/** T3 is the only tier that calls a model, and it only ever sees the free-text
- *  residual. Shown whether or not the model was on, so an absent model reads as
- *  "off" rather than as a missing panel. */
-function ModelPanel({ llm }: { llm: LlmStats }) {
-  return (
-    <div className="panel" style={{ marginTop: 18 }}>
-      <h2>Model (T3 — free-text residual only)</h2>
-      {llm.enabled ? (
-        <>
-          <Row k="Model" v={llm.model} />
-          <Row k="Residual cases" v={llm.residual_cases.toLocaleString()} />
-          <Row k="Model calls" v={llm.calls.toLocaleString()} />
-          <Row k="Resolved to a cause" v={llm.resolved.toLocaleString()} />
-          <Row k="Refusals" v={llm.refusals.toLocaleString()} />
-          <Row
-            k="Tokens in / out"
-            v={`${llm.input_tokens.toLocaleString()} / ${llm.output_tokens.toLocaleString()}`}
-          />
-        </>
-      ) : (
-        <>
-          <Row k="Status" v="off — NoLLM, residual diagnosed unknown" />
-          <Row k="Residual cases" v={llm.residual_cases.toLocaleString()} />
-        </>
-      )}
-      <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>
-        The model names a cause and never picks an action. Its lift is in the
-        <em> by tier</em> table below, measured against the same holdout as everything else.
-      </p>
-    </div>
-  );
-}
-
-/** The two learners: T2's cohort posterior, which prices every policy decision, and
- *  the planner's Beta-per-arm table, which Thompson sampling draws from. The planner
- *  is told nothing about what works; this is what it worked out. */
-function LearningPanel({ learning: l }: { learning: Learning }) {
-  return (
-    <div className="grid2" style={{ marginTop: 18 }}>
-      <div className="panel">
-        <h2>What the agent learned</h2>
-        <Row
-          k="Started from"
-          v={
-            l.carried_from_batches === 0
-              ? "flat prior (nothing carried)"
-              : `table from ${l.carried_from_batches} earlier batch${l.carried_from_batches === 1 ? "" : "es"}`
-          }
-        />
-        <Row k="Action arms learned" v={l.arms_learned.toLocaleString()} />
-        <Row
-          k="Cohorts learned (confident)"
-          v={`${l.cohorts_learned.toLocaleString()} (${l.cohorts_confident.toLocaleString()})`}
-        />
-        <Row k="Decisions priced by T2" v={l.decisions_priced_by_t2.toLocaleString()} />
-        <Row k="Actions dispatched" v={l.dispatched.toLocaleString()} />
-        <Row
-          k="Duplicates stopped by outbox"
-          v={`${l.deduped.toLocaleString()} (${l.redispatched.toLocaleString()} re-sent after crash)`}
-        />
-      </div>
-      <div className="panel">
-        <h2>Action table (busiest first)</h2>
-        <table className="compact">
-          <thead>
-            <tr>
-              <th>action</th>
-              <th className="num">trials</th>
-              <th className="num">observed</th>
-              <th className="num">posterior</th>
-            </tr>
-          </thead>
-          <tbody>
-            {l.arms.map((a) => (
-              <tr key={a.action}>
-                <td className="mono">{a.action}</td>
-                <td className="num">{a.trials.toLocaleString()}</td>
-                <td className="num">{(a.observed * 100).toFixed(1)}%</td>
-                <td className="num">{(a.posterior * 100).toFixed(1)}%</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function BatchReport({ summary }: { summary: Summary }) {
-  const h = summary.headline;
-  const r = summary.restraint;
-  return (
-    <>
-      <dl className="kpis">
-        <Kpi label="Amount at risk" value={h.amount_at_risk} />
-        <Kpi label="Recovered gross" value={h.gross} />
-        <Kpi label="Recovered incremental" value={h.incremental} accent
-          sub={`+/- ${h.incremental_ci} (95%) - attributable to the agent`} />
-        <Kpi label="Action cost" value={h.action_cost} small />
-        <Kpi label="Net" value={h.net} accent small />
-      </dl>
-
-      <div className="grid2">
-        <div className="panel">
-          <h2>Lift vs untouched holdout</h2>
-          <LiftBars lift={summary.lift} />
-          <p className="muted" style={{ fontSize: 13, marginBottom: 0 }}>
-            Gross recovery credits the agent with everything the treated arm recovered.
-            Only the gap over the holdout is attributable — here{" "}
-            <strong>{rupees(summary.lift.incremental_paise)}</strong> of{" "}
-            {h.gross}.{" "}
-            {Math.abs(summary.lift.incremental_paise) <= summary.lift.incremental_ci_paise
-              ? "That rupee figure's interval spans zero: amounts here are heavy-tailed and the holdout is small, so read the percentage, not the money."
-              : null}
-          </p>
-        </div>
-
-        <div className="panel">
-          <h2>Restraint</h2>
-          <Row k="Cases suppressed" v={r.suppressed.toLocaleString()} />
-          <Row k="Money not chased" v={rupees(r.amount_withheld_paise)} />
-          <Row k="Contacts sent" v={r.contacts_sent.toLocaleString()} />
-          <Row k="Contacts per recovery" v={r.contacts_per_recovery.toFixed(2)} />
-          <Row k="Escalated to human" v={r.escalated.toLocaleString()} />
-          <Row k="Opt-outs caused" v={r.opt_outs.toLocaleString()} />
-          <Row
-            k="Retry ruled out by network"
-            v={r.retry_ruled_out_by_network.toLocaleString()}
-          />
-          <Row k="…of which fee events" v={r.fee_events_avoided.toLocaleString()} />
-          <Row
-            k="Promises to pay (kept / broken)"
-            v={`${r.promises_made.toLocaleString()} (${r.promises_kept} / ${r.promises_broken})`}
-          />
-          <Row k="Ledger events" v={summary.ledger_events.toLocaleString()} />
-        </div>
-      </div>
-
-      <LearningPanel learning={summary.learning} />
-
-      <ModelPanel llm={summary.llm} />
-
-      {Object.entries(summary.decomposition).map(([dim, buckets]) => (
-        <div className="panel" key={dim} style={{ marginTop: 18 }}>
-          <h2>Lift by {dim.replace("_", " ")}</h2>
-          <p className="muted" style={{ fontSize: 12, marginTop: -6 }}>
-            {summary.fdr.tests} slices tested across the whole report, Benjamini–Hochberg
-            at {(summary.fdr.alpha * 100).toFixed(0)}% FDR — a slice that clears its own
-            interval but not the correction is marked <em>by chance</em>.
-          </p>
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>{dim.replace("_", " ")}</th>
-                  <th className="num">lift pp</th>
-                  <th className="num">± 95%</th>
-                  <th className="num">n treated</th>
-                  <th className="num">n holdout</th>
-                  <th>verdict</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.entries(buckets).map(([name, lf]) => (
-                  <tr key={name}>
-                    <td className="mono">{name}</td>
-                    <td className="num">
-                      {lf.lift_pp > 0 ? "+" : ""}
-                      {lf.lift_pp.toFixed(1)}
-                    </td>
-                    <td className="num">{lf.ci_pp.toFixed(1)}</td>
-                    <td className="num">{lf.treated_n.toLocaleString()}</td>
-                    <td className="num">{lf.holdout_n.toLocaleString()}</td>
-                    <td>
-                      {lf.survives_fdr ? (
-                        <span className="pill p-suppress">significant</span>
-                      ) : !lf.testable ? (
-                        <span className="pill p-defer">thin</span>
-                      ) : lf.significant ? (
-                        <span className="pill p-deny" title={`q = ${lf.q_value.toFixed(2)}`}>
-                          by chance
-                        </span>
-                      ) : (
-                        <span className="pill p-defer">flat</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ))}
-    </>
-  );
-}
-
-function LiftBars({ lift }: { lift: Lift }) {
-  const scale = Math.max(lift.treated_rate, lift.holdout_rate, 0.01);
-  const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
-  return (
-    <>
-      <div className="armrow">
-        <span>treated</span>
-        <span className="bar">
-          <i style={{ width: `${(lift.treated_rate / scale) * 100}%` }} />
-        </span>
-        <span>
-          {pct(lift.treated_rate)} · n={lift.treated_n.toLocaleString()}
-        </span>
-      </div>
-      <div className="armrow">
-        <span>holdout</span>
-        <span className="bar">
-          <i className="muted" style={{ width: `${(lift.holdout_rate / scale) * 100}%` }} />
-        </span>
-        <span>
-          {pct(lift.holdout_rate)} · n={lift.holdout_n.toLocaleString()}
-        </span>
-      </div>
-      <p className="liftline">
-        lift {lift.lift_pp > 0 ? "+" : ""}
-        {lift.lift_pp.toFixed(1)} pp ± {lift.ci_pp.toFixed(1)}{" "}
-        {lift.significant ? (
-          "(significant at 95%)"
-        ) : (
-          <span className="flag">(not significant)</span>
-        )}
-      </p>
-    </>
-  );
-}
-
-function Kpi(props: {
-  label: string;
-  value: string;
-  accent?: boolean;
-  small?: boolean;
-  sub?: string;
-}) {
-  return (
-    <div className="kpi">
-      <dt>{props.label}</dt>
-      <dd className={`${props.accent ? "accent" : ""} ${props.small ? "small" : ""}`}>
-        {props.value}
-      </dd>
-      {props.sub && <div className="sub">{props.sub}</div>}
-    </div>
-  );
-}
-
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        gap: 12,
-        padding: "6px 0",
-        borderBottom: "1px solid var(--rule)",
-        fontSize: 13,
-      }}
-    >
-      <span className="muted">{k}</span>
-      <span className="mono" style={{ fontVariantNumeric: "tabular-nums" }}>
-        {v}
-      </span>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------- why-not -- */
-
-function WhyNot({ summary, rules }: { summary: Summary; rules: RuleRollup[] }) {
-  const [rule, setRule] = useState("");
-  const [disposition, setDisposition] = useState("");
-  const [state, setState] = useState("");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState<CasePage | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [replay, setReplay] = useState<Replay | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    setLoading(true);
-    api
-      .cases(summary.batch_id, { rule, disposition, state, q, limit: 150 })
-      .then((p) => live && setPage(p))
-      .finally(() => live && setLoading(false));
-    return () => {
-      live = false;
-    };
-  }, [summary.batch_id, rule, disposition, state, q]);
-
-  useEffect(() => {
-    if (!selected) return setReplay(null);
-    let live = true;
-    api
-      .replay(summary.batch_id, selected)
-      .then((r) => live && setReplay(r))
-      // A selection can outlive its batch (a new run while a row is open). The case
-      // is simply gone; drop the selection instead of leaving a rejected promise.
-      .catch(() => {
-        if (live) {
-          setReplay(null);
-          setSelected(null);
-        }
-      });
-    return () => {
-      live = false;
-    };
-  }, [summary.batch_id, selected]);
-
-  return (
-    <div className="grid2">
-      <div style={{ minWidth: 0 }}>
-        <div className="controls">
-          <input
-            type="search"
-            placeholder="Search case id, cause, issuer, reason…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <select value={disposition} onChange={(e) => setDisposition(e.target.value)}>
-            <option value="">All dispositions</option>
-            <option value="suppress">suppress</option>
-            <option value="deny">deny</option>
-            <option value="defer">defer</option>
-            <option value="hard_stop">hard stop</option>
-          </select>
-          <select value={state} onChange={(e) => setState(e.target.value)}>
-            <option value="">All outcomes</option>
-            {(page?.states ?? []).map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={() => {
-              setRule("");
-              setDisposition("");
-              setState("");
-              setQ("");
-            }}
-          >
-            Clear
-          </button>
-          <span className="count">
-            {loading
-              ? "loading…"
-              : page
-                ? `${page.rows.length.toLocaleString()} of ${page.total.toLocaleString()} stopped cases`
-                : ""}
+      <section className="hero" id="top">
+        <div className="wrap">
+          <span className="eyebrow">
+            <span className={`dot ${running ? "pulse" : ""}`} />
+            {summary
+              ? `Last batch: ${n(summary.headline.cases)} cases · ${n(summary.ledger_events)} ledger events · policy ${summary.config_version}`
+              : "Running the first batch…"}
           </span>
+          <h1>Recover revenue without overspending trust.</h1>
+          <p className="sub">
+            Backstop detects revenue at risk, diagnoses why it is leaking, and runs bounded
+            recovery under a compliance budget it is not allowed to overspend. The model
+            proposes; a deterministic policy engine disposes.
+          </p>
+          <div className="cta">
+            <button className="btn pri" onClick={runNow} disabled={running}>
+              Run a batch
+            </button>
+            <button className="btn" onClick={() => go("whynot")}>
+              See what it refused to do
+            </button>
+          </div>
+          <Pipeline summary={summary} samples={samples} />
         </div>
+      </section>
 
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Case</th>
-                <th className="num">Amount</th>
-                <th>Cause</th>
-                <th>Issuer</th>
-                <th>Outcome</th>
-                <th>Stopped by</th>
-                <th>Rules fired</th>
-                <th className="num">Stops</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(page?.rows ?? []).map((row) => (
-                <CaseRowView
-                  key={row.id}
-                  row={row}
-                  selected={row.id === selected}
-                  onSelect={() => setSelected(row.id === selected ? null : row.id)}
+      <section className="sec" id="console">
+        <div className="wrap">
+          <div className="shead">
+            <div className="lb">THE OPERATOR CONSOLE</div>
+            <h2>Every rupee, every retry, every rule that said no — in one surface.</h2>
+            <p>
+              Lift is measured against an untouched holdout, not credited from gross. Each
+              slice is corrected for multiplicity, and every decision replays from the
+              append-only ledger.
+            </p>
+          </div>
+
+          <div className="appshell">
+            <div className="appbar">
+              <label className="ctl">
+                CASES
+                <input
+                  type="number"
+                  min={100}
+                  max={40000}
+                  step={500}
+                  value={params.cases}
+                  onChange={(e) => setParams({ ...params, cases: Number(e.target.value) })}
                 />
-              ))}
-            </tbody>
-          </table>
-          {page && page.rows.length === 0 && (
-            <p className="empty">No cases match these filters.</p>
-          )}
-        </div>
-
-        {replay && <ReplayPanel replay={replay} />}
-      </div>
-
-      <div className="panel">
-        <h2>Stopped by rule</h2>
-        {rules.map((r) => (
-          <button
-            key={r.rule_id}
-            className="rulebtn"
-            aria-pressed={rule === r.rule_id}
-            onClick={() => setRule(rule === r.rule_id ? "" : r.rule_id)}
-          >
-            <span className="rid">{r.rule_id}</span>
-            <span className="rn">{r.name}</span>
-            <span className="rs">
-              {r.decisions.toLocaleString()} decisions ·{" "}
-              {r.cases_stopped.toLocaleString()} cases ended ·{" "}
-              {r.contacts_prevented.toLocaleString()} contacts stopped
-            </span>
-          </button>
-        ))}
-        <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-          <code>deny</code> and <code>defer</code> rules stop actions, not cases, so
-          their “cases ended” is legitimately zero. Only <code>suppress</code> and{" "}
-          <code>hard stop</code> terminate a case.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function CaseRowView({
-  row,
-  selected,
-  onSelect,
-}: {
-  row: CaseRow;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <tr className={`click ${selected ? "sel" : ""}`} onClick={onSelect}>
-      <td className="mono">{row.short}</td>
-      <td className="num">{row.amount_fmt}</td>
-      <td>{row.cause}</td>
-      <td>{row.issuer}</td>
-      <td>
-        <span className={`pill p-${row.state}`}>{row.state}</span>
-      </td>
-      <td>
-        {row.stopping_rule ? (
-          <>
-            <span className="mono">{row.stopping_rule}</span>
-            <div className="muted" style={{ fontSize: 11.5 }}>
-              {row.reason}
-            </div>
-          </>
-        ) : (
-          <span className="muted">—</span>
-        )}
-      </td>
-      <td>
-        {row.rules.map((r) => (
-          <span className="pill" key={r}>
-            {r}
-          </span>
-        ))}
-      </td>
-      <td className="num">{row.n_stops}</td>
-    </tr>
-  );
-}
-
-function ReplayPanel({ replay }: { replay: Replay }) {
-  const c = replay.case;
-  return (
-    <div className="panel replay">
-      <h3>
-        Ledger replay · {replay.events.length} events · {c.id}
-      </h3>
-      <p className="muted mono" style={{ fontSize: 11.5, marginTop: 0 }}>
-        {c.amount} · {c.issuer} {c.network ? `(${c.network})` : ""} · {c.failure_code}
-        {c.advice_code ? ` · advice ${c.advice_code}` : " · no network advice"} ·{" "}
-        {c.cause} via {c.tier || "n/a"} · {c.retries} retries · {c.contacts} contacts
-        {c.due_at ? ` · due ${c.due_at.slice(0, 10)}` : ""}
-        {c.promise_status
-          ? ` · promise ${c.promise_status}${c.promise_until ? ` by ${c.promise_until.slice(0, 10)}` : ""}`
-          : ""}
-        {c.promises_broken > 0 ? ` · ${c.promises_broken} broken` : ""}
-      </p>
-      {c.free_text && (
-        <p className="muted" style={{ fontSize: 12.5, marginTop: 0 }}>
-          <b>free text</b> (what T3 was shown): “{c.free_text}”
-        </p>
-      )}
-      {replay.events.map((e, i) => (
-        <div className="ev" key={i}>
-          <span className="t">{e.ts}</span>
-          <span className="k">{e.kind}</span>
-          <span className="d">
-            {Object.entries(e.payload).map(([k, v]) => (
-              <span key={k}>
-                <b>{k}</b>={v}&nbsp;&nbsp;
+              </label>
+              <label className="ctl">
+                DAYS
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={params.days}
+                  style={{ width: 54 }}
+                  onChange={(e) => setParams({ ...params, days: Number(e.target.value) })}
+                />
+              </label>
+              <label className="ctl">
+                HOLDOUT
+                <input
+                  type="number"
+                  min={0.02}
+                  max={0.5}
+                  step={0.01}
+                  value={params.holdout}
+                  style={{ width: 62 }}
+                  onChange={(e) => setParams({ ...params, holdout: Number(e.target.value) })}
+                />
+              </label>
+              <label className="ctl">
+                SEED
+                <input
+                  type="number"
+                  value={params.seed}
+                  style={{ width: 62 }}
+                  onChange={(e) => setParams({ ...params, seed: Number(e.target.value) })}
+                />
+              </label>
+              <label
+                className="ctl"
+                title="T3 diagnoser for the free-text residual. auto = Claude when the API has ANTHROPIC_API_KEY, otherwise NoLLM."
+              >
+                MODEL
+                <select
+                  value={params.llm}
+                  onChange={(e) => setParams({ ...params, llm: e.target.value as LlmMode })}
+                >
+                  <option value="auto">auto</option>
+                  <option value="claude">claude</option>
+                  <option value="none">none</option>
+                </select>
+              </label>
+              <label
+                className="ctl"
+                title="Start from the action table earlier carrying batches learned, and save what this one learns (the CLI's --actions)."
+              >
+                CARRY
+                <input
+                  type="checkbox"
+                  checked={params.carry}
+                  onChange={(e) => setParams({ ...params, carry: e.target.checked })}
+                />
+                {carried !== null && carried > 0 && (
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={running}
+                    onClick={() => void resetModel()}
+                    title="Forget the learned table; the next carrying batch starts from a flat prior."
+                  >
+                    {carried} learned · reset
+                  </button>
+                )}
+              </label>
+              <button className="btn pri sm" onClick={() => void runBatch(params)} disabled={running}>
+                {running ? (
+                  <>
+                    <span className="spin" /> Running
+                  </>
+                ) : (
+                  "Run batch"
+                )}
+              </button>
+              <span className="rt">
+                <span className={`apistat ${apiUp === false ? "down" : ""}`}>
+                  <span className={`dot ${apiUp === false ? "dg" : ""}`} />
+                  {apiUp === false ? "API unreachable" : "API operational"}
+                </span>
               </span>
-            ))}
-            {e.rules.length > 0 && (
-              <span className="rules">rules: {e.rules.join(", ")}</span>
-            )}
-          </span>
+            </div>
+
+            <div className="appbody">
+              <aside className="side" aria-label="Console sections">
+                <div className="grp">OPERATE</div>
+                <button aria-current={view === "overview" ? "page" : undefined} onClick={() => setView("overview")}>
+                  <i />
+                  Overview
+                </button>
+                <button aria-current={view === "whynot" ? "page" : undefined} onClick={() => setView("whynot")}>
+                  <i />
+                  Why not
+                  {stopped > 0 && <span className="cnt">{n(stopped)}</span>}
+                </button>
+                <div className="grp">INTELLIGENCE</div>
+                <button aria-current={view === "learning" ? "page" : undefined} onClick={() => setView("learning")}>
+                  <i />
+                  Learning &amp; model
+                </button>
+                <div className="grp">BUILD</div>
+                <button onClick={() => document.getElementById("developers")?.scrollIntoView()}>
+                  <i />
+                  API playground
+                </button>
+                <button onClick={() => window.open(`${REPO}/blob/main/ARCHITECTURE.md`, "_blank", "noopener")}>
+                  <i />
+                  Architecture
+                </button>
+              </aside>
+
+              <div className="main">
+                <div className="crumbs">
+                  Console<span>/</span>
+                  <b>{view === "overview" ? "Overview" : view === "whynot" ? "Why not" : "Learning & model"}</b>
+                  {summary && (
+                    <span className="tag">
+                      {summary.batch_id} · {signed(summary.lift.lift_pp)} pp
+                    </span>
+                  )}
+                </div>
+
+                {error && (
+                  <div className="err">
+                    <b>The batch did not run.</b> {error}
+                    {apiUp === false && (
+                      <div className="faint" style={{ marginTop: 6 }}>
+                        Start the API with <code>python -m backstop.api</code>, then run a batch again.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!summary && !error && <Loading />}
+
+                {summary &&
+                  (view === "overview" ? (
+                    <Overview summary={summary} samples={samples} />
+                  ) : view === "whynot" ? (
+                    <WhyNot summary={summary} rules={rules} />
+                  ) : (
+                    <Learning learning={summary.learning} llm={summary.llm} />
+                  ))}
+              </div>
+            </div>
+          </div>
         </div>
-      ))}
-    </div>
+      </section>
+
+      <section className="sec" id="developers">
+        <div className="wrap">
+          <div className="shead">
+            <div className="lb">BUILT TO BE AUDITED</div>
+            <h2>An API you can read, and a ledger that shows you every decision.</h2>
+            <p>
+              The console is a thin client over a FastAPI surface. Send any read below against
+              this deployment — the responses are the live ones, not a mock.
+            </p>
+          </div>
+          <div className="devgrid">
+            <Playground batchId={summary?.batch_id ?? null} />
+            <div className="feats">
+              <div className="feat">
+                <div className="tagm">EXACTLY-ONCE</div>
+                <h4>Duplicate contact is a compliance incident</h4>
+                <p>
+                  Intent is committed to the ledger before dispatch, keyed by a stable
+                  idempotency key. The transactional outbox makes a retry after a crash a no-op.
+                </p>
+              </div>
+              <div className="feat">
+                <div className="tagm">APPEND-ONLY LEDGER</div>
+                <h4>Audit trail is the spine, not a bolt-on</h4>
+                <p>
+                  One event table, one derived projection. Every replay in this console is a
+                  read over it; a wrong projection is rebuilt, never patched.
+                </p>
+              </div>
+              <div className="feat">
+                <div className="tagm">PR-01 … PR-08</div>
+                <h4>Four dispositions, deliberately distinct</h4>
+                <p>
+                  <code>deny</code>, <code>defer</code>, <code>suppress</code> and{" "}
+                  <code>hard stop</code> — versioned, unit-tested rules with regulatory constants
+                  pinned to their sources.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer>
+        <div className="wrap fx">
+          <div>
+            <span className="logo">
+              <Logo />
+              BACKSTOP
+            </span>
+            <p className="tagline">Razorpay AI Buildathon · Track 03 · AI revenue recovery.</p>
+          </div>
+          <p className="fnote">
+            All cases on this page come from a synthetic generator with hand-calibrated mixes,
+            declared as such in the source — they are not measured production rates and represent
+            no real customers or payments. <a href={REPO}>Source on GitHub</a>.
+          </p>
+        </div>
+      </footer>
+    </>
+  );
+}
+
+function Loading() {
+  return (
+    <>
+      <div className="skel" style={{ height: 96 }} />
+      <div className="row2">
+        <div className="skel" style={{ height: 280 }} />
+        <div className="skel" style={{ height: 280 }} />
+      </div>
+      <p className="empty">Running the first batch — a few seconds locally, longer on a small host.</p>
+    </>
   );
 }
