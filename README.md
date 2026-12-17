@@ -5,6 +5,11 @@
 An agent that detects revenue at risk, diagnoses why it is leaking, and executes
 bounded recovery workflows under a compliance budget it is not allowed to overspend.
 
+**Live demo: <https://backstop-bfke.onrender.com>** — the operator console over the
+API, running real batches on synthetic data. It is on Render's free tier: the first
+visit after a quiet spell takes about 50 seconds to wake, batches are capped at 3,000
+cases, and the learned action table resets when the instance sleeps.
+
 **Architecture: [ARCHITECTURE.md](ARCHITECTURE.md)** — the canonical document, with
 every section linked to the code that implements it.
 A [formatted standalone version](https://claude.ai/code/artifact/818474d5-fab3-426f-8b10-45b268c00c1e)
