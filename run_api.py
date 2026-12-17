@@ -43,7 +43,7 @@ def main() -> int:
         sys.path.insert(0, str(src))
 
     try:
-        import uvicorn
+        from backstop.api.__main__ import main as serve
     except ModuleNotFoundError:
         sys.stderr.write(
             "The API needs the [serve] extra:\n"
@@ -51,7 +51,7 @@ def main() -> int:
         )
         return 1
 
-    uvicorn.run("backstop.api.app:app", host="127.0.0.1", port=8010, reload=False)
+    serve()  # HOST and PORT from the environment, as python -m backstop.api
     return 0
 
 

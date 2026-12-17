@@ -14,6 +14,12 @@
       "port": 5180
     },
     {
+      "name": "backstop-docker",
+      "runtimeExecutable": "docker",
+      "runtimeArgs": ["run", "--rm", "-p", "8011:8010", "backstop"],
+      "port": 8011
+    },
+    {
       "name": "backstop-view",
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "3600"],

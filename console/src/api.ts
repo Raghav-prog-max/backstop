@@ -28,9 +28,44 @@ export type LlmStats = {
 
 export type LlmMode = "auto" | "claude" | "none";
 
+export type LearnedArm = {
+  action: string;
+  trials: number;
+  observed: number;
+  posterior: number;
+};
+
+export type Learning = {
+  carried_from_batches: number;
+  cohorts_learned: number;
+  cohorts_confident: number;
+  decisions_priced_by_t2: number;
+  dispatched: number;
+  deduped: number;
+  redispatched: number;
+  batches_carried: number;
+  arms_learned: number;
+  arms: LearnedArm[];
+};
+
+export type LearnedModel = {
+  batches_carried: number;
+  arms_learned: number;
+  arms: LearnedArm[];
+};
+
 export type Summary = {
   batch_id: string;
-  params: { cases: number; days: number; holdout: number; seed: number; llm: string };
+  params: {
+    cases: number;
+    days: number;
+    holdout: number;
+    seed: number;
+    llm: string;
+    carry: boolean;
+    carried_from_batches: number;
+  };
+  learning: Learning;
   created_at: string;
   config_version: string;
   synthetic: boolean;
@@ -153,11 +188,22 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  runBatch: (p: { cases: number; days: number; holdout: number; seed: number; llm: LlmMode }) =>
+  runBatch: (p: {
+    cases: number;
+    days: number;
+    holdout: number;
+    seed: number;
+    llm: LlmMode;
+    carry: boolean;
+  }) =>
     json<Summary>(
-      `/api/batches?cases=${p.cases}&days=${p.days}&holdout=${p.holdout}&seed=${p.seed}&llm=${p.llm}`,
+      `/api/batches?cases=${p.cases}&days=${p.days}&holdout=${p.holdout}&seed=${p.seed}` +
+        `&llm=${p.llm}&carry=${p.carry}`,
       { method: "POST" },
     ),
+  health: () => json<{ ok: boolean; batches: number; max_cases: number }>("/api/health"),
+  model: () => json<LearnedModel>("/api/model"),
+  resetModel: () => json<LearnedModel>("/api/model/reset", { method: "POST" }),
   rules: (batchId: string) => json<RuleRollup[]>(`/api/batches/${batchId}/rules`),
   cases: (batchId: string, q: Record<string, string | number>) =>
     json<CasePage>(
