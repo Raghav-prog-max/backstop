@@ -72,6 +72,8 @@ export type Summary = {
   headline: {
     cases: number;
     amount_at_risk: string;
+    amount_at_risk_paise: number;
+    action_cost_paise: number;
     gross: string;
     gross_paise: number;
     incremental: string;
