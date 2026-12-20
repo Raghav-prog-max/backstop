@@ -483,7 +483,7 @@ it routinely spans zero while the percentage lift is comfortably significant, an
 headline prints exactly that:
 
 ```
-recovered incremental     Rs 3,103,728.93  +/- Rs 8,088,129.51  <- attributable
+recovered incremental     Rs 7,155,316.18  +/- Rs 7,262,359.08  <- attributable
                           (interval spans zero - read the pp lift below, not this)
 ```
 
@@ -493,9 +493,9 @@ report is the place to see the price:
 
 | holdout | untouched cases | money | pp lift |
 |---|---|---|---|
-| 10% | 580 | ₹31.0 lakh ± 83.9 | +26.6 ± 3.8 |
-| 25% | 1,516 | ₹36.6 lakh ± 31.1 | +24.0 ± 2.7 |
-| 40% | 2,377 | ₹23.4 lakh ± 26.4 | +24.1 ± 2.4 |
+| 10% | 580 | ₹71.6 lakh ± 74.1 | +23.5 ± 3.8 |
+| 25% | 1,516 | ₹15.2 lakh ± 32.5 | +24.5 ± 2.7 |
+| 40% | 2,377 | ₹16.8 lakh ± 23.7 | +23.3 ± 2.4 |
 
 A merchant who needs the money number to clear its own interval is buying that
 precision with revenue left untouched, and should be told the exchange rate rather
@@ -541,14 +541,14 @@ something the agent leans on:
 ```
   world                 mean lift   worst   sig   c/rec  what changed
 
-  calibrated               +24.7   +22.3   3/3    1.49  the tuned world the numbers were quoted in
-  self-heal x1.6           +17.1   +16.3   3/3    1.31  most cases fix themselves; little left to attribute
-  self-heal x0.5           +28.3   +27.7   3/3    2.23  almost nothing self-heals; the holdout recovers rarely
-  actions x0.5             +13.7   +12.6   3/3    2.02  everything the agent does works half as well
-  flat templates           +25.6   +23.6   3/3    1.56  every template identical; nothing for the planner to learn
-  promises x0.5            +22.9   +22.3   3/3    1.56  buyers name dates and break them
-  fragile customers        +24.0   +22.7   3/3    1.51  contact fatigue and opt-outs twice as fast
-  hostile                  +15.5   +12.4   3/3    1.45  several at once, all unfavourable
+  calibrated               +25.2   +23.4   3/3    1.53  the tuned world the numbers were quoted in
+  self-heal x1.6           +20.3   +15.9   3/3    1.23  most cases fix themselves; little left to attribute
+  self-heal x0.5           +29.3   +26.4   3/3    2.14  almost nothing self-heals; the holdout recovers rarely
+  actions x0.5             +13.9   +12.4   3/3    2.06  everything the agent does works half as well
+  flat templates           +25.5   +23.4   3/3    1.60  every template identical; nothing for the planner to learn
+  promises x0.5            +23.0   +19.4   3/3    1.53  buyers name dates and break them
+  fragile customers        +24.8   +23.9   3/3    1.49  contact fatigue and opt-outs twice as fast
+  hostile                  +11.9    +9.5   3/3    1.57  several at once, all unfavourable
 ```
 
 The agent is significantly positive in every seed of every world, and the lift moves

@@ -26,7 +26,7 @@ from ..diagnosis.taxonomy import NO_RETRY_CAUSES
 from ..domain.case import Case
 from ..domain.types import CaseType, CauseClass, Channel, MessageClass
 from ..policy.config import PolicyConfig
-from ..policy.rules import CONTACT_ACTIONS
+from ..policy.rules import CONTACT_ACTIONS, afa_ceiling_breached
 from .actions import Action, ActionKind
 from .learning import ActionModel, ArmKey
 
@@ -133,7 +133,12 @@ class Planner:
         advice = dx.advice
         network_forbids = advice is not None and not advice.retryable
         needs_credential = advice is not None and advice.needs_new_credential
-        retry_pointless = dx.cause_class in NO_RETRY_CAUSES or network_forbids
+        # An e-mandate debit above the AFA ceiling needs the customer to authenticate.
+        # PR-05 denies every silent retry of one, so proposing it only spends the
+        # case's days on refusals (and a notice on a debit that cannot happen); the
+        # customer has to act, which is what the reauth link is for.
+        afa_blocked = afa_ceiling_breached(case, self._cfg) is not None
+        retry_pointless = dx.cause_class in NO_RETRY_CAUSES or network_forbids or afa_blocked
 
         if not retry_pointless:
             fire_at = max(now, dx.retry_window_start)

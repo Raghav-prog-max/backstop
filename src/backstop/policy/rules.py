@@ -12,7 +12,7 @@ from typing import Callable
 
 from ..diagnosis.advice import NetworkAdvice
 from ..domain.case import Case
-from ..domain.types import Disposition, MessageClass
+from ..domain.types import Disposition, MessageClass, rupees
 from ..planner.actions import Action, ActionKind
 from .config import PolicyConfig
 
@@ -186,13 +186,29 @@ def pr05_mandate_notice(case: Case, action: Action, ctx: RuleContext) -> RuleRes
         )
     # Above the AFA ceiling the debit needs authentication; a silent retry cannot
     # supply it, so the case has to go to the customer rather than to the network.
-    ceiling = cfg.afa_ceiling_for(ctx.mandate_category)
-    if case.amount_paise > ceiling and not ctx.afa_completed:
+    ceiling = afa_ceiling_breached(case, cfg, ctx.mandate_category, ctx.afa_completed)
+    if ceiling is not None:
         return RuleResult(
             "PR-05",
             Disposition.DENY,
-            f"amount exceeds AFA ceiling ({ceiling}p) and no authentication on file",
+            f"amount exceeds AFA ceiling ({rupees(ceiling)}) and no authentication on file",
         )
+    return None
+
+
+def afa_ceiling_breached(case: Case, cfg: PolicyConfig, mandate_category: str | None = None,
+                         afa_completed: bool = False) -> int | None:
+    """The AFA ceiling a silent e-mandate debit on this case would breach, or None.
+
+    PR-05 denies such a debit and the planner must not propose one, so both read it
+    from here: a planner that keeps proposing what a rule will always deny wastes the
+    case's days on refusals instead of asking the customer to authenticate.
+    """
+    if case.case_type.value != "mandate_lapse":
+        return None
+    ceiling = cfg.afa_ceiling_for(mandate_category)
+    if case.amount_paise > ceiling and not afa_completed:
+        return ceiling
     return None
 
 
@@ -207,7 +223,8 @@ def pr06_economic_floor(case: Case, action: Action, ctx: RuleContext) -> RuleRes
         return RuleResult(
             "PR-06",
             Disposition.SUPPRESS,
-            f"expected {ctx.expected_recovery_paise}p <= cost {action_cost + goodwill}p",
+            f"expected {rupees(ctx.expected_recovery_paise)} <= cost "
+            f"{rupees(action_cost + goodwill)}",
         )
     return None
 

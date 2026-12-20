@@ -267,3 +267,74 @@ def test_no_notice_is_sent_once_the_retry_budget_is_spent():
     kinds = {a.kind for a in planner._candidates(case, dx, NOW)}
     assert ActionKind.PRE_DEBIT_NOTICE not in kinds
     assert ActionKind.RETRY_PAYMENT not in kinds
+
+
+# --- PR-05 above the AFA ceiling: the planner must not keep proposing the debit ------
+
+def _mandate_dx(amount: int):
+    from backstop.diagnosis.cohort import CohortModel
+    from backstop.diagnosis.engine import DiagnosisEngine
+
+    case = make_case(case_type=CaseType.MANDATE_LAPSE, instrument="upi_mandate",
+                     failure_code="insufficient_funds", amount_paise=amount,
+                     created_at=NOW - timedelta(days=4))
+    return case, DiagnosisEngine(CohortModel()).diagnose(case)
+
+
+def test_above_the_afa_ceiling_the_planner_asks_the_customer_instead_of_debiting():
+    """Every silent retry of this debit is denied by PR-05, so proposing one only
+    spends the case's days on refusals. The customer has to authenticate."""
+    from backstop.planner.planner import Planner
+
+    planner = Planner(epsilon=0.0)
+    case, dx = _mandate_dx(15_001_00)
+    kinds = {a.kind for a in planner._candidates(case, dx, NOW)}
+    assert ActionKind.RETRY_PAYMENT not in kinds
+    assert ActionKind.PRE_DEBIT_NOTICE not in kinds  # no notice for a debit that cannot happen
+    assert ActionKind.REQUEST_REAUTH_LINK in kinds
+
+    # Even with a notice already delivered, the debit is still not proposed.
+    case.mandate_notice_sent_at = NOW - timedelta(days=2)
+    kinds = {a.kind for a in planner._candidates(case, dx, NOW)}
+    assert ActionKind.RETRY_PAYMENT not in kinds
+
+
+def test_at_or_under_the_ceiling_the_notice_and_debit_path_is_unchanged():
+    from backstop.planner.planner import Planner
+
+    planner = Planner(epsilon=0.0)
+    case, dx = _mandate_dx(15_000_00)
+    kinds = {a.kind for a in planner._candidates(case, dx, NOW)}
+    assert ActionKind.PRE_DEBIT_NOTICE in kinds
+    assert ActionKind.REQUEST_REAUTH_LINK not in kinds
+
+
+def test_a_batch_never_proposes_a_debit_pr05_will_deny_for_authentication():
+    """End to end, through the runner's real policy context: the planner and PR-05
+    read the AFA ceiling from one place, so no such denial should ever be logged."""
+    from backstop.domain.events import EventKind
+    from backstop.runner import run
+
+    result = run(3000, 14, 0.1, seed=42)
+    afa_denials = [e for e in result.ledger.all_events()
+                   if e.kind is EventKind.POLICY_DECIDED
+                   and "AFA ceiling" in str(e.payload.get("reason", ""))]
+    assert afa_denials == []
+
+    big = [c for c in result.cases if c.case_type is CaseType.MANDATE_LAPSE
+           and c.amount_paise > PolicyConfig().afa_ceiling_paise and c.arm.value == "treated"]
+    assert big, "the batch should contain mandate debits above the ceiling"
+    assert all(c.retries_used == 0 for c in big)
+
+
+def test_rule_reasons_read_in_rupees_not_paise():
+    """A reason is read by an operator in the Why-not view, not by a parser."""
+    afa = PolicyEngine().evaluate(
+        mandate_case(15_001_00), Action(ActionKind.RETRY_PAYMENT, NOW), ctx())
+    assert "Rs 15,000.00" in afa.reason and "p)" not in afa.reason
+
+    floor = PolicyEngine().evaluate(
+        make_case(), Action(ActionKind.SEND_MESSAGE, NOW, channel=Channel.WHATSAPP,
+                            template="plain_reminder", message_class=MessageClass.SERVICE),
+        ctx(expected_recovery_paise=100))
+    assert "Rs " in floor.reason and "p <=" not in floor.reason

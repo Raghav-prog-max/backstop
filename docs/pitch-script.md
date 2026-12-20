@@ -2,8 +2,8 @@
 
 Recorded against the live demo: <https://backstop-bfke.onrender.com>
 
-**About 600 spoken words** — roughly 4½ minutes at a calm pace, which leaves room
-for clicks and for the page to settle. Lines under **Say** are spoken; lines under
+**About 630 spoken words** — a little over 4½ minutes at a calm pace, which leaves
+room for clicks and for the page to settle. Lines under **Say** are spoken; lines under
 **Screen** are what the viewer should be looking at.
 
 ---
@@ -16,9 +16,11 @@ for clicks and for the page to settle. Lines under **Say** are spoken; lines und
 2. **Leave the controls at their defaults** — 3,000 cases, 14 days, 10% holdout,
    seed 42, model `none`. Every number quoted below is what that batch shows. If you
    change anything, read the numbers off the screen instead of the script.
-3. **Pick your replay case in advance.** In *Why not*, filter to rule **PR-05**
-   (mandate notice) and choose one that ends *recovered*. You want a replay that shows
-   the notice going out before the debit.
+3. **Pick your replay case in advance.** In *Why not*, search for **`2ac0ce2b`** — a
+   ₹39,887 B2B invoice held by **PR-08** that ends *recovered*. Batches are
+   reproducible seed for seed, so the default batch always contains it. If it is
+   missing, filter to rule PR-08, outcome *recovered*, and pick any case whose reason
+   reads "promise kept".
 4. **Run a second batch with "carry learning" ticked**, so the *Learning & model*
    screen shows a table carried from a previous batch rather than a blank start.
 
@@ -60,10 +62,10 @@ for clicks and for the page to settle. Lines under **Say** are spoken; lines und
 **Screen:** *Console → Overview*. Point at the lift bars first, then the money line.
 
 **Say:**
-> Three thousand cases. Gross recovery is over a crore — and it lies, because a third
-> of these would have recovered on their own. So ten percent of every batch is never
-> touched. Treated recovers 53 percent, the holdout 34. That gap — **19 points, plus
-> or minus 5.6** — is what the agent did, and it's significant.
+> Three thousand cases. Gross recovery is over a crore — and it lies, because a
+> quarter of these would have recovered on their own. So ten percent of every batch
+> is never touched. Treated recovers 51 percent, the holdout 24. That gap — **26
+> points, plus or minus 5.2** — is what the agent did, and it's significant.
 >
 > The rupee figure carries its own interval, and the console says plainly it spans
 > zero: amounts vary too much for three hundred holdout cases to pin down. Most
@@ -74,25 +76,25 @@ for clicks and for the page to settle. Lines under **Say** are spoken; lines und
 
 **Say:**
 > Restraint is reported next to recovery: 204 retries ruled out because the network
-> said don't — 79 of which would have triggered a per-attempt fee — 1.7 contacts per
-> recovery, 15 opt-outs. A recovery rate bought with rising contact is a regression,
+> said don't — 79 of which would have triggered a per-attempt fee — 1.6 contacts per
+> recovery, 12 opt-outs. A recovery rate bought with rising contact is a regression,
 > and this is where you'd see it.
 
 ---
 
 ## 2:15 – 3:10 · What it refused to do
 
-**Screen:** *Why not*. Show the rule rollup, then click your prepared PR-05 case.
+**Screen:** *Why not*. Show the list, then click case `2ac0ce2b`.
 
 **Say:**
 > Stopping rules and audit trails: every case where the policy engine said no, and
 > the rule that said it. Four dispositions, kept separate on purpose — deny, defer,
 > suppress, hard stop.
 >
-> Any case replays straight from the ledger. Here the debit failed, the agent sent
-> the RBI pre-debit notice, waited out the twenty-four hours, retried — and
-> recovered. Nothing here was built for the demo; it's a read over the log the agent
-> writes as it works.
+> Any case replays straight from the ledger. Here a cash-strapped buyer promised to
+> pay on the fifth, and PR-08 held every contact until then — you don't chase someone
+> who's said they'll pay. The promise was kept, and only then did it count as money.
+> None of this was built for the demo; it's the log the agent writes as it works.
 
 ---
 
@@ -123,7 +125,7 @@ for clicks and for the page to settle. Lines under **Say** are spoken; lines und
 **Say:**
 > The console is a thin client over a real API — these are live responses from this
 > deployment, not a mock. The core pipeline is standard-library Python with no
-> infrastructure to run, 185 tests, and every regulatory constant pinned to its
+> infrastructure to run, 189 tests, and every regulatory constant pinned to its
 > source by a test that names the rule.
 
 ---
