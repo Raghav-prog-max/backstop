@@ -36,16 +36,16 @@ That batch, on the default seed, reports:
 HEADLINE
   cases in batch                     6,000
   amount at risk            Rs 66,104,941.86
-  recovered gross (treated) Rs 24,448,153.63
-  recovered incremental     Rs 3,103,728.93  +/- Rs 8,088,129.51  <- attributable
+  recovered gross (treated) Rs 26,439,333.93
+  recovered incremental     Rs 7,155,316.18  +/- Rs 7,262,359.08  <- attributable
                             (interval spans zero - read the pp lift below, not this)
-  action cost                Rs 127,666.00
-  net                       Rs 2,976,062.93
+  action cost                Rs 132,251.50
+  net                       Rs 7,023,064.68
 
 LIFT vs UNTOUCHED HOLDOUT
-  treated   n= 5,420   recovery  51.9%
-  holdout   n=   580   recovery  25.3%
-  lift      +26.6 pp  +/- 3.8  (significant at 95%)
+  treated   n= 5,420   recovery  50.0%
+  holdout   n=   580   recovery  26.6%
+  lift      +23.5 pp  +/- 3.8  (significant at 95%)
 ```
 
 Gross credits the agent with everything the treated arm recovered; only the gap over
@@ -53,8 +53,8 @@ the untouched holdout is attributable, and that gap is the number the system is 
 on. The money figure is priced within amount strata and carries a bootstrap interval,
 and at a 10% holdout that interval spans zero — 580 untouched cases cannot pin down a
 total built from invoice sizes spanning four orders of magnitude. The report says so
-on the line itself. Precision there is bought with holdout: ±₹81 lakh at 10%, ±₹31
-lakh at 25%, ±₹26 lakh at 40%. The percentage lift is significant at all three.
+on the line itself. Precision there is bought with holdout: ±₹74 lakh at 10%, ±₹33
+lakh at 25%, ±₹24 lakh at 40%. The percentage lift is significant at all three.
 
 The planner begins each batch knowing nothing about what its actions are worth, and
 pays for that education as it goes. `--actions table.json` keeps what it learned:
@@ -173,18 +173,18 @@ python -m backstop.robustness --seeds 3
 ```
   world                 mean lift   worst   sig   c/rec  what changed
 
-  calibrated               +24.7   +22.3   3/3    1.49  the tuned world the numbers were quoted in
-  self-heal x1.6           +17.1   +16.3   3/3    1.31  most cases fix themselves; little left to attribute
-  self-heal x0.5           +28.3   +27.7   3/3    2.23  almost nothing self-heals; the holdout recovers rarely
-  actions x0.5             +13.7   +12.6   3/3    2.02  everything the agent does works half as well
-  flat templates           +25.6   +23.6   3/3    1.56  every template identical; nothing for the planner to learn
-  promises x0.5            +22.9   +22.3   3/3    1.56  buyers name dates and break them
-  fragile customers        +24.0   +22.7   3/3    1.51  contact fatigue and opt-outs twice as fast
-  hostile                  +15.5   +12.4   3/3    1.45  several at once, all unfavourable
+  calibrated               +25.2   +23.4   3/3    1.53  the tuned world the numbers were quoted in
+  self-heal x1.6           +20.3   +15.9   3/3    1.23  most cases fix themselves; little left to attribute
+  self-heal x0.5           +29.3   +26.4   3/3    2.14  almost nothing self-heals; the holdout recovers rarely
+  actions x0.5             +13.9   +12.4   3/3    2.06  everything the agent does works half as well
+  flat templates           +25.5   +23.4   3/3    1.60  every template identical; nothing for the planner to learn
+  promises x0.5            +23.0   +19.4   3/3    1.53  buyers name dates and break them
+  fragile customers        +24.8   +23.9   3/3    1.49  contact fatigue and opt-outs twice as fast
+  hostile                  +11.9    +9.5   3/3    1.57  several at once, all unfavourable
 ```
 
 Significantly positive in every seed of all eight worlds. It moves where it should:
-+17 pp when most cases recover on their own and there is little left to attribute,
++20 pp when most cases recover on their own and there is little left to attribute,
 +14 pp when everything the agent does works half as well. Add `--transfer` to carry
 a table the planner learned in the calibrated world into the others, which is the
 production question of whether yesterday's lesson survives the world shifting.
